@@ -23,6 +23,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run check
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run build:bun
+      - run: bun run check:bun
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ runner.os }}-${{ runner.arch }}
@@ -43,6 +49,16 @@ jobs:
           path: native
           merge-multiple: true
       - run: npm pack --ignore-scripts
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: |
+          mkdir -p .artifacts/bun-smoke
+          echo '{"name":"codexrequest-bun-smoke","private":true}' > .artifacts/bun-smoke/package.json
+          cd .artifacts/bun-smoke
+          bun add --ignore-scripts ../../codexrequest-node-0.1.0.tgz
+      - run: node test/package-smoke.cjs .artifacts/bun-smoke
+      - run: bun test/package-smoke.cjs .artifacts/bun-smoke
       - uses: actions/upload-artifact@v4
         with:
           name: npm-package

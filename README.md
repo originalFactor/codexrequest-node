@@ -1,8 +1,8 @@
 # codexrequest-node
 
-Node HTTP(S), fetch, HTTP/2 and WebSocket clients using the rustls/AWS-LC TLS stack found in the supplied Codex source. Requires Node **22.15 or newer**. CommonJS, ESM and TypeScript are supported.
+Node and Bun HTTP(S), fetch, HTTP/2 and WebSocket clients using the rustls/AWS-LC TLS stack found in the supplied Codex source. Requires Node **22.15 or newer**, or Bun **1.4.5 or newer**. CommonJS, ESM and TypeScript are supported.
 
-The TLS engine is a Rust Node-API addon. It uses the reference's pinned rustls **0.23.46**, aws-lc-rs **1.18.1** and aws-lc-sys **0.45.0**, including its default cipher suites, signature schemes and key exchange groups. TCP and the public request interfaces stay in Node.
+The TLS engine is a Rust Node-API addon shared by both runtimes. It uses the reference's pinned rustls **0.23.46**, aws-lc-rs **1.18.1** and aws-lc-sys **0.45.0**, including its default cipher suites, signature schemes and key exchange groups. TCP and the public request interfaces use the current runtime's Node-compatible modules.
 
 The package has been built locally; it has **not been published to npm**. Until publication, build this checkout and install the generated tarball:
 
@@ -14,9 +14,21 @@ npm pack
 npm install /path/to/codexrequest-node-0.1.0.tgz
 ```
 
+For Bun, build the checkout and run the same integration and fingerprint checks with Bun:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run build:bun
+bun run check:bun
+# npm pack creates the same tarball; alternatively, using only Bun:
+bun pm pack --ignore-scripts
+# From the consuming project:
+bun add /path/to/codexrequest-node-0.1.0.tgz
+```
+
 Installation loads a bundled binary for the current platform and architecture. If one is absent, installation builds from the included Rust source. A source build requires Cargo/Rust and a C/C++ toolchain for AWS-LC; on Windows use Visual Studio Build Tools with the C++ workload, Windows SDK and CMake. Published multi-platform packages can include the binaries produced by the included CI workflow. No binary downloads run during installation.
 
-Package managers that disable install scripts require a manual source build when no matching binary is bundled. Linux binary names distinguish glibc and musl.
+Package managers that disable install scripts require a manual source build when no matching binary is bundled. Bun may skip dependency lifecycle scripts unless the package is trusted. To build a missing binary explicitly from a consuming Bun project, run `bun node_modules/codexrequest-node/scripts/install.cjs`. This only builds when the platform binary is absent. Linux binary names distinguish glibc and musl.
 
 Use `https` as a replacement for `node:https` in existing request code:
 
@@ -35,7 +47,7 @@ req.on('error', console.error);
 req.end(JSON.stringify({ hello: 'world' }));
 ```
 
-`request` and `get` accept the native URL, options and callback overloads and return actual Node `ClientRequest` and `IncomingMessage` instances. Request/response streams, headers, status codes, upgrades, keep-alive pooling, `Agent`, `agent: false`, timeouts and abort signals use Node's HTTP implementation. `codexrequest-node/http` re-exports `node:http`, since cleartext HTTP has no TLS fingerprint.
+`request` and `get` accept the native URL, options and callback overloads and return the runtime's `node:http` `ClientRequest` and `IncomingMessage` instances. Request/response streams, headers, status codes, upgrades, keep-alive pooling, `Agent`, `agent: false`, timeouts and abort signals use that HTTP implementation. `codexrequest-node/http` re-exports `node:http`, since cleartext HTTP has no TLS fingerprint.
 
 ```js
 const { https, http } = require('codexrequest-node');
@@ -61,7 +73,7 @@ try {
 }
 ```
 
-This calls Node's built-in `fetch` with a rustls dispatcher and returns a native `Response`. It supports ordinary fetch methods, bodies, streaming, redirects and abort signals. Configure a dispatcher to supply custom trust, client certificates or pool settings:
+On Node, this calls the built-in `fetch` with a rustls dispatcher and returns a native `Response`. On Bun, it uses the installed Undici implementation and returns an Undici `Response`, keeping the custom rustls connector in control of TLS. Both support ordinary fetch methods, native `Request` inputs, bodies, streaming, redirects and abort signals. Configure a dispatcher to supply custom trust, client certificates or pool settings:
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -80,7 +92,7 @@ try {
 }
 ```
 
-The WebSocket API extends Node's native `WebSocket`, preserving `EventTarget`, `addEventListener`, `onmessage`, `binaryType`, `send` and `close`:
+The WebSocket API extends Node's native `WebSocket` on Node and Undici's `WebSocket` on Bun, preserving `EventTarget`, `addEventListener`, `onmessage`, `binaryType`, `send` and `close`:
 
 ```js
 import { WebSocket } from 'codexrequest-node';
@@ -94,7 +106,7 @@ socket.addEventListener('message', event => {
 socket.addEventListener('error', console.error);
 ```
 
-Both `ws:` and `wss:` work. As with Node's implementation, the optional second argument can be an options dictionary: `{ protocols, headers, dispatcher }`. For a custom WSS dispatcher, use `createDispatcher({ profile: 'websocket', tls: { ca } })` so the TLS handshake omits ALPN as the reference's WebSocket configuration does. This interface uses native WebSocket events; the separate `ws` package has a different API.
+Both `ws:` and `wss:` work. As with Node's implementation, the optional second argument can be an options dictionary: `{ protocols, headers, dispatcher }`. For a custom WSS dispatcher, use `createDispatcher({ profile: 'websocket', tls: { ca } })` so the TLS handshake omits ALPN as the reference's WebSocket configuration does. This interface uses Web API events; the separate `ws` package has a different API. On Bun, use these package exports for rustls transport; Bun's global `fetch` and `WebSocket` retain their own transport. Bun-specific extensions such as `Response.textStream()` and `WebSocket.ping()` are outside this package's API, and the returned Undici objects are not instances of Bun's global `Response` or `WebSocket`.
 
 For native HTTP/2 sessions:
 
@@ -115,11 +127,11 @@ TLS profiles select the ALPN appropriate for each interface:
 | Interface / dispatcher profile | ALPN offered | HTTP transport |
 | --- | --- | --- |
 | `fetch` / `https` profile | `h2`, `http/1.1` | Native fetch/Undici, HTTP/2 or HTTP/1.1 |
-| `http2.connect` | `h2`, `http/1.1` | Native Node HTTP/2 |
-| `https.request/get` / `http1` profile | `http/1.1` | Native Node HTTP/1.1 |
-| `WebSocket` / `websocket` profile | No ALPN extension | Native Node WebSocket over HTTP/1.1 |
+| `http2.connect` | `h2`, `http/1.1` | Runtime's Node-compatible HTTP/2 |
+| `https.request/get` / `http1` profile | `http/1.1` | Runtime's Node-compatible HTTP/1.1 |
+| `WebSocket` / `websocket` profile | No ALPN extension | Node WebSocket/Undici over HTTP/1.1 |
 
-Codex can use platform TLS or rustls depending on its route, options and operating system. This library implements its **rustls configuration**. It does not claim a universal Codex JA3/JA4 hash. rustls randomizes extension order; session resumption, SNI, protocol selection and the peer also affect the handshake. Node's HTTP headers, HTTP/2 settings and WebSocket negotiation remain those of Node. See [the TLS investigation](docs/tls-fingerprint.md) for evidence and exact limits.
+Codex can use platform TLS or rustls depending on its route, options and operating system. This library implements its **rustls configuration**. It does not claim a universal Codex JA3/JA4 hash. rustls randomizes extension order; session resumption, SNI, protocol selection and the peer also affect the handshake. HTTP headers, HTTP/2 settings and WebSocket negotiation depend on the runtime and HTTP implementation. See [the TLS investigation](docs/tls-fingerprint.md) for evidence and exact limits.
 
 Server certificates and hostnames are verified by default against native roots. `CODEX_CA_CERTIFICATE`, then `SSL_CERT_FILE`, selects an additional CA bundle; empty values are ignored. Explicit `ca` replaces default roots, following Node's convention, and bypasses those environment overrides. PEM and DER CAs, PEM client `cert`/`key`, `servername`, `minVersion`/`maxVersion` (`TLSv1.2` or `TLSv1.3`) and explicit `rejectUnauthorized: false` are supported. Supported cryptography comes from rustls/AWS-LC; incompatible OpenSSL controls such as `ciphers`, `ecdhCurve`, `sigalgs`, `pfx`, custom verification callbacks and OpenSSL `secureContext` objects produce explicit errors. `NODE_TLS_REJECT_UNAUTHORIZED` is not consulted.
 
@@ -127,7 +139,7 @@ Server certificates and hostnames are verified by default against native roots. 
 
 Connections are direct. This package does not reproduce Codex's proxy discovery, authenticated proxy fallbacks, platform verifier behavior, cookie store, request headers, authentication or application policy. Supplying another agent, dispatcher or `http2.connect` connector delegates transport control to that object. Server creation exports retain Node's native behavior.
 
-Use `close()` to close shared pools after active WebSockets have closed. Close custom agents, dispatchers and HTTP/2 sessions yourself. TLS record processing and handshake cryptography run in the calling Node thread; TCP I/O remains asynchronous.
+Use `close()` to close shared pools after active WebSockets have closed. Close custom agents, dispatchers and HTTP/2 sessions yourself. TLS record processing and handshake cryptography run in the calling JavaScript thread; TCP I/O remains asynchronous.
 
 Development checks:
 
@@ -138,4 +150,6 @@ npm run test:types
 npm run test:fingerprint
 ```
 
-The integration suite uses local servers and a dedicated test CA. The fingerprint suite captures fresh ClientHellos from all three adapters and compares them with an independent Rust client configured from the reference. It compares public handshake structure while excluding random bytes, key material and randomized extension order. It does not contact external fingerprint services. The fixture private keys in `test/fixtures` are exclusively for local tests.
+With Bun, use `bun run build:bun`, `bun run test:bun`, `bun run --bun test:types` and `bun run test:fingerprint:bun`, or `bun run check:bun` for all checks. Commit `bun.lock` and `package-lock.json` when changing dependencies.
+
+The integration suite uses local servers and a dedicated test CA. The same suite runs on Node and Bun in CI on Windows, Linux and macOS. The fingerprint suite captures fresh ClientHellos from all three adapters and compares them with an independent Rust client configured from the reference. It compares public handshake structure while excluding random bytes, key material and randomized extension order. It does not contact external fingerprint services. The fixture private keys in `test/fixtures` are exclusively for local tests.

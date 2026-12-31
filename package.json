@@ -1,7 +1,7 @@
 {
   "name": "codexrequest-node",
   "version": "0.1.0",
-  "description": "Node HTTP, fetch and WebSocket interfaces over the Codex rustls/AWS-LC TLS stack",
+  "description": "Node and Bun HTTP, fetch and WebSocket interfaces over the Codex rustls/AWS-LC TLS stack",
   "license": "MIT",
   "main": "./lib/index.cjs",
   "module": "./lib/index.mjs",
@@ -15,14 +15,18 @@
     "./package.json": "./package.json"
   },
   "files": ["lib", "native/Cargo.toml", "native/Cargo.lock", "native/build.rs", "native/src", "native/*.node", "scripts/build.cjs", "scripts/install.cjs", "scripts/platform.cjs", "scripts/notices.cjs", "docs", "LICENSE", "THIRD_PARTY_NOTICES.txt"],
-  "engines": { "node": ">=22.15.0" },
+  "engines": { "node": ">=22.15.0", "bun": ">=1.4.5" },
   "scripts": {
     "build": "node scripts/build.cjs",
+    "build:bun": "bun scripts/build.cjs",
     "install": "node scripts/install.cjs",
     "test": "node --test --test-timeout=20000 test/*.test.cjs",
+    "test:bun": "bun test --timeout 20000 ./test/transport.test.cjs",
     "test:types": "tsc -p test/tsconfig.json",
     "test:fingerprint": "cargo build --manifest-path native/Cargo.toml --locked --example reference_hello && node --test test/fingerprint.cjs",
+    "test:fingerprint:bun": "cargo build --manifest-path native/Cargo.toml --locked --example reference_hello && bun test --timeout 20000 ./test/fingerprint.cjs",
     "check": "npm test && npm run test:types && npm run test:fingerprint",
+    "check:bun": "bun run test:bun && bun run --bun test:types && bun run test:fingerprint:bun",
     "prepack": "npm run build"
   },
   "dependencies": { "undici": "^7.30.5" },

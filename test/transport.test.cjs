@@ -12,6 +12,7 @@ const { X509Certificate } = require('node:crypto');
 const { WebSocketServer, WebSocket: WsClient } = require('ws');
 const api = require('../');
 const { ca, cert, key, listen, stop, body } = require('./helpers.cjs');
+const web = process.versions.bun ? require('undici/index.js') : globalThis;
 after(() => api.close());
 
 test('HTTP exports use native requests, URL/options overloads, headers and streaming', async () => {
@@ -29,7 +30,7 @@ test('HTTP exports use native requests, URL/options overloads, headers and strea
 });
 
 test('HTTPS returns native ClientRequest/IncomingMessage and reuses rustls sockets', async () => {
-  const server = nativeHttps.createServer({ cert, key }, async (req, res) => {
+  const server = nativeHttp2.createSecureServer({ cert, key, allowHTTP1: true }, async (req, res) => {
     res.writeHead(201, { 'x-path': req.url });
     res.write(await body(req));
     res.end('!');
@@ -113,14 +114,14 @@ test('request timeout and refused connections preserve Node error/event behavior
   assert.equal((await once(req, 'error'))[0].code, 'ECONNREFUSED');
 });
 
-test('fetch negotiates HTTP/2 with the Codex HTTPS ALPN order and returns native Response', async () => {
+test('fetch negotiates HTTP/2 with the Codex HTTPS ALPN order and returns a Response', async () => {
   const server = nativeHttp2.createSecureServer({ cert, key, allowHTTP1: true });
   server.on('request', async (req, res) => { res.setHeader('x-http-version', req.httpVersion); res.end(await body(req) || 'h2'); });
   const port = await listen(server);
   const dispatcher = api.createDispatcher({ tls: { ca } });
   try {
     const res = await api.fetch(`https://127.0.0.1:${port}`, { dispatcher });
-    assert.ok(res instanceof Response);
+    assert.ok(res instanceof web.Response);
     assert.equal(res.headers.get('x-http-version'), '2.0');
     assert.equal(await res.text(), 'h2');
     const posted = await api.fetch(`https://127.0.0.1:${port}/`, { dispatcher, method: 'POST', body: 'payload' });
@@ -143,6 +144,38 @@ test('fetch handles HTTP, HTTP/1.1 TLS fallback, redirects, streaming and AbortS
   } finally { await dispatcher.destroy(); await stop(server); }
 });
 
+test('fetch accepts native Request objects, overrides, streaming bodies and abort signals', async () => {
+  const server = nativeHttps.createServer({ cert, key }, async (req, res) => {
+    res.setHeader('x-method', req.method);
+    res.setHeader('x-request', req.headers['x-request'] || '');
+    res.end(await body(req));
+  });
+  const port = await listen(server);
+  const url = `https://127.0.0.1:${port}/request`;
+  const dispatcher = api.createDispatcher({ tls: { ca } });
+  try {
+    const request = new Request(url, { method: 'POST', headers: { 'x-request': 'original' }, body: 'original' });
+    const res = await api.fetch(request, { dispatcher, headers: new Headers({ 'x-request': 'override' }), body: 'override' });
+    assert.equal(res.url, url);
+    assert.equal(res.headers.get('x-method'), 'POST');
+    assert.equal(res.headers.get('x-request'), 'override');
+    const clone = res.clone();
+    assert.equal(await res.text(), 'override');
+    assert.equal(await clone.text(), 'override');
+    const streamed = new Request(url, {
+      method: 'POST', duplex: 'half',
+      body: new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('streamed')); controller.close(); } })
+    });
+    assert.equal(await (await api.fetch(streamed, { dispatcher })).text(), 'streamed');
+    assert.equal(streamed.bodyUsed, true);
+    await assert.rejects(api.fetch(streamed, { dispatcher }), TypeError);
+    const controller = new AbortController();
+    const reason = new Error('cancelled request');
+    controller.abort(reason);
+    await assert.rejects(api.fetch(new Request(url, { signal: controller.signal }), { dispatcher }), error => error === reason);
+  } finally { await dispatcher.destroy(); await stop(server); }
+});
+
 test('http2.connect returns a native session over the rustls stream', async () => {
   const server = nativeHttp2.createSecureServer({ cert, key });
   server.on('stream', stream => { stream.respond({ ':status': 200 }); stream.end('native h2'); });
@@ -156,7 +189,7 @@ test('http2.connect returns a native session over the rustls stream', async () =
   } finally { session.destroy(); await stop(server); }
 });
 
-for (const secure of [false, true]) test(`${secure ? 'WSS' : 'WS'} uses native WebSocket events, text/binary frames, subprotocols and close`, async () => {
+for (const secure of [false, true]) test(`${secure ? 'WSS' : 'WS'} uses WebSocket events, text/binary frames, subprotocols and close`, async () => {
   const server = secure ? nativeHttps.createServer({ cert, key }) : nativeHttp.createServer();
   const wss = new WebSocketServer({ server });
   wss.on('connection', ws => ws.on('message', (data, binary) => ws.send(data, { binary })));
@@ -164,7 +197,8 @@ for (const secure of [false, true]) test(`${secure ? 'WSS' : 'WS'} uses native W
   const dispatcher = api.createDispatcher({ profile: 'websocket', tls: { ca } });
   const ws = new api.WebSocket(`${secure ? 'wss' : 'ws'}://127.0.0.1:${port}/echo`, { protocols: ['echo'], dispatcher });
   try {
-    assert.ok(ws instanceof globalThis.WebSocket);
+    assert.ok(ws instanceof web.WebSocket);
+    assert.ok(ws instanceof EventTarget);
     await once(ws, 'open');
     assert.equal(ws.protocol, 'echo');
     let message = once(ws, 'message');
