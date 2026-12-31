@@ -4,31 +4,38 @@ Node and Bun HTTP(S), fetch, HTTP/2 and WebSocket clients using the rustls/AWS-L
 
 The TLS engine is a Rust Node-API addon shared by both runtimes. It uses the reference's pinned rustls **0.23.46**, aws-lc-rs **1.18.1** and aws-lc-sys **0.45.0**, including its default cipher suites, signature schemes and key exchange groups. TCP and the public request interfaces use the current runtime's Node-compatible modules.
 
-The package has been built locally; it has **not been published to npm**. Until publication, build this checkout and install the generated tarball:
+Install from npm with either package manager:
 
 ```sh
-npm ci
-npm run check
-npm pack
+pnpm add codexrequest-node
+# Or:
+bun add codexrequest-node
+```
+
+To build this checkout and install a local tarball:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run check
+pnpm pack
 # From the consuming project:
-npm install /path/to/codexrequest-node-0.1.0.tgz
+pnpm add /path/to/codexrequest-node-0.1.0.tgz
 ```
 
 For Bun, build the checkout and run the same integration and fingerprint checks with Bun:
 
 ```sh
-bun install --frozen-lockfile --ignore-scripts
-bun run build:bun
-bun run check:bun
-# npm pack creates the same tarball; alternatively, using only Bun:
-bun pm pack --ignore-scripts
+pnpm install --frozen-lockfile
+pnpm run build:bun
+pnpm run check:bun
+pnpm pack
 # From the consuming project:
 bun add /path/to/codexrequest-node-0.1.0.tgz
 ```
 
 Installation loads a bundled binary for the current platform and architecture. If one is absent, installation builds from the included Rust source. A source build requires Cargo/Rust and a C/C++ toolchain for AWS-LC; on Windows use Visual Studio Build Tools with the C++ workload, Windows SDK and CMake. Published multi-platform packages can include the binaries produced by the included CI workflow. No binary downloads run during installation.
 
-Package managers that disable install scripts require a manual source build when no matching binary is bundled. Bun may skip dependency lifecycle scripts unless the package is trusted. To build a missing binary explicitly from a consuming Bun project, run `bun node_modules/codexrequest-node/scripts/install.cjs`. This only builds when the platform binary is absent. Linux binary names distinguish glibc and musl.
+Package managers that disable install scripts require a manual source build when no matching binary is bundled. From a consuming pnpm project, run `node node_modules/codexrequest-node/scripts/install.cjs` to build a missing binary. Bun may skip dependency lifecycle scripts unless the package is trusted; use `bun node_modules/codexrequest-node/scripts/install.cjs` in a Bun project. These commands only build when the platform binary is absent. Linux binary names distinguish glibc and musl.
 
 Use `https` as a replacement for `node:https` in existing request code:
 
@@ -144,12 +151,18 @@ Use `close()` to close shared pools after active WebSockets have closed. Close c
 Development checks:
 
 ```sh
-npm run build
-npm test
-npm run test:types
-npm run test:fingerprint
+pnpm run build
+pnpm test
+pnpm run test:types
+pnpm run test:fingerprint
 ```
 
-With Bun, use `bun run build:bun`, `bun run test:bun`, `bun run --bun test:types` and `bun run test:fingerprint:bun`, or `bun run check:bun` for all checks. Commit `bun.lock` and `package-lock.json` when changing dependencies.
+Use pnpm **12.31.0**, pinned in `packageManager`, to manage this checkout. With Bun, use `pnpm run build:bun`, `pnpm run test:bun` and `pnpm run test:fingerprint:bun`, or `pnpm run check:bun` for all checks, including TypeScript. Commit `pnpm-lock.yaml` when changing dependencies.
 
 The integration suite uses local servers and a dedicated test CA. The same suite runs on Node and Bun in CI on Windows, Linux and macOS. The fingerprint suite captures fresh ClientHellos from all three adapters and compares them with an independent Rust client configured from the reference. It compares public handshake structure while excluding random bytes, key material and randomized extension order. It does not contact external fingerprint services. The fixture private keys in `test/fixtures` are exclusively for local tests.
+
+CI publishes to npm when a tag matching `v<package.json version>` is pushed, after all platform builds, Node/Bun checks and package smoke checks pass. The publish job downloads the tested `npm-package` artifact, which includes the native binaries from the build matrix, and publishes that exact tarball with pnpm. Stable versions use the `latest` dist-tag; prerelease versions use `next`. Branch pushes, pull requests and manual workflow runs build and test without publishing.
+
+Configure npm trusted publishing once in the `codexrequest-node` package settings. Select GitHub Actions with owner `originalFactor`, repository `codexrequest-node` and workflow filename `ci.yml`; leave the environment name empty and enable direct publishing (the `Allow npm publish` permission). The publish job requests `id-token: write` and uses pnpm's OIDC authentication, so no npm token secret or interactive login is required in CI.
+
+For a new release, update `package.json` to an unpublished version, commit the change, then create and push the matching tag, for example `git tag v0.1.1` followed by `git push origin v0.1.1` when the package version is `0.1.1`. A mismatched tag fails before packaging.

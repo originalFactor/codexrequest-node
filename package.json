@@ -3,19 +3,60 @@
   "version": "0.1.0",
   "description": "Node and Bun HTTP, fetch and WebSocket interfaces over the Codex rustls/AWS-LC TLS stack",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/originalFactor/codexrequest-node.git"
+  },
   "main": "./lib/index.cjs",
   "module": "./lib/index.mjs",
   "types": "./lib/index.d.ts",
   "exports": {
-    ".": { "types": "./lib/index.d.ts", "import": "./lib/index.mjs", "require": "./lib/index.cjs" },
-    "./http": { "types": "./lib/http.d.ts", "import": "./lib/http.mjs", "require": "./lib/http.cjs" },
-    "./https": { "types": "./lib/https.d.ts", "import": "./lib/https.mjs", "require": "./lib/https.cjs" },
-    "./http2": { "types": "./lib/http2.d.ts", "import": "./lib/http2.mjs", "require": "./lib/http2.cjs" },
-    "./tls": { "types": "./lib/tls.d.ts", "import": "./lib/tls.mjs", "require": "./lib/tls.cjs" },
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.mjs",
+      "require": "./lib/index.cjs"
+    },
+    "./http": {
+      "types": "./lib/http.d.ts",
+      "import": "./lib/http.mjs",
+      "require": "./lib/http.cjs"
+    },
+    "./https": {
+      "types": "./lib/https.d.ts",
+      "import": "./lib/https.mjs",
+      "require": "./lib/https.cjs"
+    },
+    "./http2": {
+      "types": "./lib/http2.d.ts",
+      "import": "./lib/http2.mjs",
+      "require": "./lib/http2.cjs"
+    },
+    "./tls": {
+      "types": "./lib/tls.d.ts",
+      "import": "./lib/tls.mjs",
+      "require": "./lib/tls.cjs"
+    },
     "./package.json": "./package.json"
   },
-  "files": ["lib", "native/Cargo.toml", "native/Cargo.lock", "native/build.rs", "native/src", "native/*.node", "scripts/build.cjs", "scripts/install.cjs", "scripts/platform.cjs", "scripts/notices.cjs", "docs", "LICENSE", "THIRD_PARTY_NOTICES.txt"],
-  "engines": { "node": ">=22.15.0", "bun": ">=1.4.5" },
+  "files": [
+    "lib",
+    "native/Cargo.toml",
+    "native/Cargo.lock",
+    "native/build.rs",
+    "native/src",
+    "native/*.node",
+    "scripts/build.cjs",
+    "scripts/install.cjs",
+    "scripts/platform.cjs",
+    "scripts/notices.cjs",
+    "docs",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "engines": {
+    "node": ">=22.15.0",
+    "bun": ">=1.4.5"
+  },
   "scripts": {
     "build": "node scripts/build.cjs",
     "build:bun": "bun scripts/build.cjs",
@@ -25,10 +66,17 @@
     "test:types": "tsc -p test/tsconfig.json",
     "test:fingerprint": "cargo build --manifest-path native/Cargo.toml --locked --example reference_hello && node --test test/fingerprint.cjs",
     "test:fingerprint:bun": "cargo build --manifest-path native/Cargo.toml --locked --example reference_hello && bun test --timeout 20000 ./test/fingerprint.cjs",
-    "check": "npm test && npm run test:types && npm run test:fingerprint",
+    "check": "pnpm test && pnpm run test:types && pnpm run test:fingerprint",
     "check:bun": "bun run test:bun && bun run --bun test:types && bun run test:fingerprint:bun",
-    "prepack": "npm run build"
+    "prepack": "pnpm run build"
   },
-  "dependencies": { "undici": "^7.30.5" },
-  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0", "ws": "^8.18.0" }
+  "dependencies": {
+    "undici": "^7.30.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "ws": "^8.18.0"
+  },
+  "packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0"
 }

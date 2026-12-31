@@ -1,6 +1,8 @@
-name: Build and test
+name: Build, test and publish
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -16,19 +18,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: '22.15.0'
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm run check
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun run build:bun
-      - run: bun run check:bun
+      - run: pnpm run build:bun
+      - run: pnpm run check:bun
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ runner.os }}-${{ runner.arch }}
@@ -38,8 +40,27 @@ jobs:
   package:
     needs: build
     runs-on: ubuntu-22.04
+    outputs:
+      tarball: ${{ steps.metadata.outputs.tarball }}
+      dist-tag: ${{ steps.metadata.outputs.dist-tag }}
     steps:
       - uses: actions/checkout@v4
+      - name: Read package metadata and validate release tag
+        id: metadata
+        run: |
+          node <<'NODE'
+          const { appendFileSync } = require('node:fs');
+          const { name, version } = require('./package.json');
+          if (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF.startsWith('refs/tags/')) {
+            if (process.env.GITHUB_REF_NAME !== `v${version}`) {
+              throw new Error(`Release tag ${process.env.GITHUB_REF_NAME} must match package.json version v${version}`);
+            }
+          }
+          const tarball = `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`;
+          const distTag = version.includes('-') ? 'next' : 'latest';
+          appendFileSync(process.env.GITHUB_OUTPUT, `tarball=${tarball}\ndist-tag=${distTag}\n`);
+          NODE
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: '22.15.0'
@@ -48,19 +69,54 @@ jobs:
           pattern: native-*
           path: native
           merge-multiple: true
-      - run: npm pack --ignore-scripts
+      - run: pnpm pack --ignore-scripts
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
-      - run: |
+      - name: Install the packed package with Bun
+        env:
+          TARBALL: ${{ steps.metadata.outputs.tarball }}
+        run: |
           mkdir -p .artifacts/bun-smoke
           echo '{"name":"codexrequest-bun-smoke","private":true}' > .artifacts/bun-smoke/package.json
           cd .artifacts/bun-smoke
-          bun add --ignore-scripts ../../codexrequest-node-0.1.0.tgz
+          bun add --ignore-scripts "../../$TARBALL"
       - run: node test/package-smoke.cjs .artifacts/bun-smoke
       - run: bun test/package-smoke.cjs .artifacts/bun-smoke
       - uses: actions/upload-artifact@v4
         with:
           name: npm-package
-          path: '*.tgz'
+          path: ${{ steps.metadata.outputs.tarball }}
           if-no-files-found: error
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: npm-publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.15.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+          path: .artifacts/publish
+      - name: Publish the tested tarball to npm
+        env:
+          TARBALL: ${{ needs.package.outputs.tarball }}
+          DIST_TAG: ${{ needs.package.outputs.dist-tag }}
+        run: >-
+          pnpm publish ".artifacts/publish/$TARBALL"
+          --registry https://registry.npmjs.org/
+          --access public --tag "$DIST_TAG"
+          --ignore-scripts --no-git-checks
+          --publish-wait-timeout 120000
