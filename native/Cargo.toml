@@ -1,0 +1,22 @@
+[package]
+name = "codexrequest-tls"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+napi = { version = "=3.18.0", default-features = false, features = ["napi8", "dyn-symbols"] }
+napi-derive = "3"
+# Exact reference lockfile versions; TLS feature unification is documented in docs/tls-fingerprint.md.
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12", "prefer-post-quantum"] }
+aws-lc-rs = "=1.18.1"
+aws-lc-sys = "=0.45.0"
+rustls-native-certs = "=0.8.3"
+rustls-webpki = "=0.103.16"
+rustls-pki-types = "=1.14.0"
+
+[build-dependencies]
+napi-build = "2"

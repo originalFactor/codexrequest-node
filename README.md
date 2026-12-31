@@ -1,0 +1,141 @@
+# codexrequest-node
+
+Node HTTP(S), fetch, HTTP/2 and WebSocket clients using the rustls/AWS-LC TLS stack found in the supplied Codex source. Requires Node **22.15 or newer**. CommonJS, ESM and TypeScript are supported.
+
+The TLS engine is a Rust Node-API addon. It uses the reference's pinned rustls **0.23.46**, aws-lc-rs **1.18.1** and aws-lc-sys **0.45.0**, including its default cipher suites, signature schemes and key exchange groups. TCP and the public request interfaces stay in Node.
+
+The package has been built locally; it has **not been published to npm**. Until publication, build this checkout and install the generated tarball:
+
+```sh
+npm ci
+npm run check
+npm pack
+# From the consuming project:
+npm install /path/to/codexrequest-node-0.1.0.tgz
+```
+
+Installation loads a bundled binary for the current platform and architecture. If one is absent, installation builds from the included Rust source. A source build requires Cargo/Rust and a C/C++ toolchain for AWS-LC; on Windows use Visual Studio Build Tools with the C++ workload, Windows SDK and CMake. Published multi-platform packages can include the binaries produced by the included CI workflow. No binary downloads run during installation.
+
+Package managers that disable install scripts require a manual source build when no matching binary is bundled. Linux binary names distinguish glibc and musl.
+
+Use `https` as a replacement for `node:https` in existing request code:
+
+```js
+import https from 'codexrequest-node/https';
+
+const req = https.request('https://example.com/api', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' }
+}, res => {
+  console.log(res.statusCode, res.headers);
+  res.setEncoding('utf8');
+  res.on('data', chunk => process.stdout.write(chunk));
+});
+req.on('error', console.error);
+req.end(JSON.stringify({ hello: 'world' }));
+```
+
+`request` and `get` accept the native URL, options and callback overloads and return actual Node `ClientRequest` and `IncomingMessage` instances. Request/response streams, headers, status codes, upgrades, keep-alive pooling, `Agent`, `agent: false`, timeouts and abort signals use Node's HTTP implementation. `codexrequest-node/http` re-exports `node:http`, since cleartext HTTP has no TLS fingerprint.
+
+```js
+const { https, http } = require('codexrequest-node');
+const agent = new https.Agent({ keepAlive: true, maxSockets: 8 });
+https.get('https://example.com', { agent }, res => {
+  res.resume();
+  res.on('end', () => agent.destroy());
+}).on('error', console.error);
+```
+
+Use the fetch API for automatic HTTP/2 negotiation with Codex's rustls HTTPS ALPN order:
+
+```js
+import { fetch, close } from 'codexrequest-node';
+
+try {
+  const response = await fetch('https://example.com', {
+    signal: AbortSignal.timeout(15000)
+  });
+  console.log(response.status, await response.text());
+} finally {
+  await close();
+}
+```
+
+This calls Node's built-in `fetch` with a rustls dispatcher and returns a native `Response`. It supports ordinary fetch methods, bodies, streaming, redirects and abort signals. Configure a dispatcher to supply custom trust, client certificates or pool settings:
+
+```js
+import { readFileSync } from 'node:fs';
+import { createDispatcher, fetch } from 'codexrequest-node';
+
+const dispatcher = createDispatcher({
+  tls: { ca: readFileSync('enterprise-ca.pem') },
+  connections: 8,
+  connectTimeout: 10000
+});
+try {
+  const response = await fetch('https://internal.example', { dispatcher });
+  console.log(await response.text());
+} finally {
+  await dispatcher.close();
+}
+```
+
+The WebSocket API extends Node's native `WebSocket`, preserving `EventTarget`, `addEventListener`, `onmessage`, `binaryType`, `send` and `close`:
+
+```js
+import { WebSocket } from 'codexrequest-node';
+
+const socket = new WebSocket('wss://example.com/events', ['events-v1']);
+socket.addEventListener('open', () => socket.send('hello'));
+socket.addEventListener('message', event => {
+  console.log(event.data);
+  socket.close(1000, 'done');
+});
+socket.addEventListener('error', console.error);
+```
+
+Both `ws:` and `wss:` work. As with Node's implementation, the optional second argument can be an options dictionary: `{ protocols, headers, dispatcher }`. For a custom WSS dispatcher, use `createDispatcher({ profile: 'websocket', tls: { ca } })` so the TLS handshake omits ALPN as the reference's WebSocket configuration does. This interface uses native WebSocket events; the separate `ws` package has a different API.
+
+For native HTTP/2 sessions:
+
+```js
+import http2 from 'codexrequest-node/http2';
+
+const session = http2.connect('https://example.com');
+session.on('error', console.error);
+const stream = session.request({ ':path': '/' });
+stream.setEncoding('utf8');
+stream.on('data', console.log);
+stream.on('end', () => session.close());
+stream.end();
+```
+
+TLS profiles select the ALPN appropriate for each interface:
+
+| Interface / dispatcher profile | ALPN offered | HTTP transport |
+| --- | --- | --- |
+| `fetch` / `https` profile | `h2`, `http/1.1` | Native fetch/Undici, HTTP/2 or HTTP/1.1 |
+| `http2.connect` | `h2`, `http/1.1` | Native Node HTTP/2 |
+| `https.request/get` / `http1` profile | `http/1.1` | Native Node HTTP/1.1 |
+| `WebSocket` / `websocket` profile | No ALPN extension | Native Node WebSocket over HTTP/1.1 |
+
+Codex can use platform TLS or rustls depending on its route, options and operating system. This library implements its **rustls configuration**. It does not claim a universal Codex JA3/JA4 hash. rustls randomizes extension order; session resumption, SNI, protocol selection and the peer also affect the handshake. Node's HTTP headers, HTTP/2 settings and WebSocket negotiation remain those of Node. See [the TLS investigation](docs/tls-fingerprint.md) for evidence and exact limits.
+
+Server certificates and hostnames are verified by default against native roots. `CODEX_CA_CERTIFICATE`, then `SSL_CERT_FILE`, selects an additional CA bundle; empty values are ignored. Explicit `ca` replaces default roots, following Node's convention, and bypasses those environment overrides. PEM and DER CAs, PEM client `cert`/`key`, `servername`, `minVersion`/`maxVersion` (`TLSv1.2` or `TLSv1.3`) and explicit `rejectUnauthorized: false` are supported. Supported cryptography comes from rustls/AWS-LC; incompatible OpenSSL controls such as `ciphers`, `ecdhCurve`, `sigalgs`, `pfx`, custom verification callbacks and OpenSSL `secureContext` objects produce explicit errors. `NODE_TLS_REJECT_UNAUTHORIZED` is not consulted.
+
+`codexrequest-node/tls` exposes `connect`, `TLSSocket`, `createSecureContext` and `getProfile()` for diagnostics and custom connectors. Its TLS socket is a `Duplex` with the socket methods used by HTTP clients; it is not an OpenSSL `node:tls.TLSSocket`. OpenSSL session serialization, key logging and exporter APIs are not provided. Session resumption is managed inside each rustls context. A TLS handshake has a 10-second default deadline, configurable with `handshakeTimeout` (`0` disables it); dispatcher connections use `connectTimeout`.
+
+Connections are direct. This package does not reproduce Codex's proxy discovery, authenticated proxy fallbacks, platform verifier behavior, cookie store, request headers, authentication or application policy. Supplying another agent, dispatcher or `http2.connect` connector delegates transport control to that object. Server creation exports retain Node's native behavior.
+
+Use `close()` to close shared pools after active WebSockets have closed. Close custom agents, dispatchers and HTTP/2 sessions yourself. TLS record processing and handshake cryptography run in the calling Node thread; TCP I/O remains asynchronous.
+
+Development checks:
+
+```sh
+npm run build
+npm test
+npm run test:types
+npm run test:fingerprint
+```
+
+The integration suite uses local servers and a dedicated test CA. The fingerprint suite captures fresh ClientHellos from all three adapters and compares them with an independent Rust client configured from the reference. It compares public handshake structure while excluding random bytes, key material and randomized extension order. It does not contact external fingerprint services. The fixture private keys in `test/fixtures` are exclusively for local tests.

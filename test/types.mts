@@ -1,0 +1,18 @@
+import api, { http, https, http2, tls, fetch, WebSocket, createDispatcher } from 'codexrequest-node';
+import httpsDefault, { request } from 'codexrequest-node/https';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import type { Agent as NativeAgent } from 'node:https';
+const agent: NativeAgent = new https.Agent({ keepAlive: true });
+const req: ClientRequest = request(new URL('https://localhost'), { agent }, (res: IncomingMessage) => res.resume());
+req.end('hello');
+httpsDefault.get('https://localhost', { agent });
+http.request({ hostname: 'localhost', method: 'POST' }).end();
+http2.connect('https://localhost').close();
+tls.connect(443, 'localhost', {}, () => {});
+const dispatcher = createDispatcher({ tls: { ca: 'PEM' }, profile: 'https', connectTimeout: 5000 });
+const res: Response = await fetch('https://localhost', { dispatcher, signal: AbortSignal.timeout(5000) });
+const ws: globalThis.WebSocket = new WebSocket('wss://localhost', { protocols: ['test'], dispatcher });
+new WebSocket('ws://localhost', 'test').close();
+ws.addEventListener('message', event => console.log(event.data));
+api.https.globalAgent.destroy();
+void res;

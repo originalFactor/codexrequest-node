@@ -1,0 +1,30 @@
+{
+  "name": "codexrequest-node",
+  "version": "0.1.0",
+  "description": "Node HTTP, fetch and WebSocket interfaces over the Codex rustls/AWS-LC TLS stack",
+  "license": "MIT",
+  "main": "./lib/index.cjs",
+  "module": "./lib/index.mjs",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/index.d.ts", "import": "./lib/index.mjs", "require": "./lib/index.cjs" },
+    "./http": { "types": "./lib/http.d.ts", "import": "./lib/http.mjs", "require": "./lib/http.cjs" },
+    "./https": { "types": "./lib/https.d.ts", "import": "./lib/https.mjs", "require": "./lib/https.cjs" },
+    "./http2": { "types": "./lib/http2.d.ts", "import": "./lib/http2.mjs", "require": "./lib/http2.cjs" },
+    "./tls": { "types": "./lib/tls.d.ts", "import": "./lib/tls.mjs", "require": "./lib/tls.cjs" },
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "native/Cargo.toml", "native/Cargo.lock", "native/build.rs", "native/src", "native/*.node", "scripts/build.cjs", "scripts/install.cjs", "scripts/platform.cjs", "scripts/notices.cjs", "docs", "LICENSE", "THIRD_PARTY_NOTICES.txt"],
+  "engines": { "node": ">=22.15.0" },
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "install": "node scripts/install.cjs",
+    "test": "node --test --test-timeout=20000 test/*.test.cjs",
+    "test:types": "tsc -p test/tsconfig.json",
+    "test:fingerprint": "cargo build --manifest-path native/Cargo.toml --locked --example reference_hello && node --test test/fingerprint.cjs",
+    "check": "npm test && npm run test:types && npm run test:fingerprint",
+    "prepack": "npm run build"
+  },
+  "dependencies": { "undici": "^7.30.5" },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0", "ws": "^8.18.0" }
+}
