@@ -1,6 +1,6 @@
 {
   "name": "codexrequest-node",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Node and Bun HTTP, fetch and WebSocket interfaces over the Codex rustls/AWS-LC TLS stack",
   "license": "MIT",
   "repository": {
